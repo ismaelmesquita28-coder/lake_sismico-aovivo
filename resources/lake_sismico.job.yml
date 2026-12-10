@@ -1,0 +1,56 @@
+# Job do pipeline medalhão: Bronze (por fonte) -> Silver (por fonte) -> Gold.
+# Roda em serverless (os notebooks declaram environment_version = "6").
+
+resources:
+  jobs:
+    lake_sismico:
+      name: lake_sismico
+
+      parameters:
+        - name: ano
+          default: ${var.ano}
+
+      tasks:
+        # ---------- Bronze: uma task por fonte, em paralelo (tabelas distintas)
+        - task_key: bronze_usgs
+          notebook_task:
+            notebook_path: ../bronze_ingestao.py
+            base_parameters:
+              fonte: usgs
+              extrair: sim
+
+        - task_key: bronze_emsc
+          notebook_task:
+            notebook_path: ../bronze_ingestao.py
+            base_parameters:
+              fonte: emsc
+              extrair: sim
+
+        # ---------- Silver: as duas fontes escrevem em sismos.silver.eventos,
+        # por isso rodam em sequência para não haver conflito de escrita.
+        - task_key: silver_usgs
+          depends_on:
+            - task_key: bronze_usgs
+          notebook_task:
+            notebook_path: ../03_silver.py
+            base_parameters:
+              fonte: usgs
+              simular_revisao: nao
+
+        - task_key: silver_emsc
+          depends_on:
+            - task_key: bronze_emsc
+            - task_key: silver_usgs
+          notebook_task:
+            notebook_path: ../03_silver.py
+            base_parameters:
+              fonte: emsc
+              simular_revisao: nao
+
+        # ---------- Gold: recalculada inteira a partir da Silver
+        - task_key: gold
+          depends_on:
+            - task_key: silver_usgs
+            - task_key: silver_emsc
+          notebook_task:
+            notebook_path: ../04_gold.py
